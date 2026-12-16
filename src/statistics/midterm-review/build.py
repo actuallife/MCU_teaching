@@ -32,6 +32,7 @@ import sys
 HERE = pathlib.Path(__file__).resolve().parent
 TEMPLATE = HERE / "template.html"
 QUESTIONS = HERE / "questions.json"
+CONFIG = HERE / "config.json"      # 練習紀錄回報設定（可有可無）
 
 MARK = "/*__QUESTIONS__*/"
 
@@ -99,6 +100,17 @@ def main():
         sys.exit(f"找不到 {QUESTIONS.name}，請先執行：python3 build_bank.py")
 
     data = json.loads(QUESTIONS.read_text(encoding="utf-8"))
+
+    # 回報設定：題庫與設定分開放，改端點網址不必動題庫，也不必動模板
+    cfg = {"report_url": "", "report_note": ""}
+    if CONFIG.exists():
+        raw = json.loads(CONFIG.read_text(encoding="utf-8"))
+        cfg.update({k: v for k, v in raw.items() if not k.startswith("_")})
+    url = str(cfg["report_url"]).strip()
+    if url and not url.startswith(("https://", "http://127.0.0.1", "http://localhost")):
+        sys.exit("config.json 的 report_url 必須是 https:// 開頭的網址")
+    data["meta"]["report"] = {"url": url, "note": str(cfg["report_note"]).strip()}
+
     tpl = TEMPLATE.read_text(encoding="utf-8")
     if MARK not in tpl:
         sys.exit("模板缺少注入點 " + MARK)
@@ -126,6 +138,8 @@ def main():
     print(f"已產生 {rel}　{len(html.encode('utf-8'))/1024:.0f} KB")
     print(f"  選擇題 {m['n_mc']} 題　計算／簡答 {m['n_calc']} 大題（{m['n_parts']} 小題）")
     print(f"  講義相似範例佔比 {m['lecture_ratio']*100:.1f}%")
+    print("  練習紀錄回報　" + (f"開啟 → {m['report']['url'][:60]}…"
+                             if m["report"]["url"] else "關閉（config.json 的 report_url 是空的）"))
 
 
 if __name__ == "__main__":

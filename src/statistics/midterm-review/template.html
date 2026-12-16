@@ -127,6 +127,16 @@ h2.sub{font-family:var(--f-head);font-size:17px;margin:26px 0 10px;color:var(--i
 .why.good b{color:var(--good)}
 .btn.ghost:hover{border-color:var(--navy);opacity:1}
 .btn:disabled{opacity:.4;cursor:not-allowed}
+/* ── 身分與回報狀態 ── */
+.chip{font:inherit;font-family:var(--f-num);font-size:12px;padding:3px 10px;border-radius:99px;
+  border:1px solid var(--line);background:var(--card);color:var(--ink-2);white-space:nowrap}
+.chip:hover{border-color:var(--navy);color:var(--navy)}
+.chip.pend{border-color:var(--gold);color:var(--gold)}
+.big .t{font-size:13px;color:var(--ink-2)}
+.idform{display:flex;flex-direction:column;gap:14px;margin:0 0 6px;max-width:380px}
+.idform label{display:flex;flex-direction:column;gap:5px;font-size:13px;color:var(--ink-2)}
+.idform input{width:100%}
+.err{color:var(--bad);font-size:13px;line-height:1.7;margin:10px 0 0;min-height:1.5em}
 
 /* ── 模式卡 ── */
 .modes{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));margin-bottom:26px}
@@ -254,6 +264,7 @@ footer{margin-top:34px;padding-top:16px;border-top:1px solid var(--line);
   <div class="hrow">
     <div class="brand" id="brand">統計學複習<small>統計學（一）</small></div>
     <div class="hspace"></div>
+    <button class="chip" id="who" hidden></button>
     <div class="hstat" id="hstat"></div>
   </div>
   <div class="rail"><i id="rail"></i></div>
@@ -263,7 +274,8 @@ footer{margin-top:34px;padding-top:16px;border-top:1px solid var(--line);
   <main id="app"></main>
   <footer>
     <span id="fscope">題目取材自課堂講義與作業</span>，<span class="num" id="fratio"></span> 為講義範例的相似題（換情境、換數字，解法結構相同）。<br>
-    計分方式對應期中考：選擇題 50 分、計算與簡答題 50 分。數值題自動批改，簡答題依評分要點自評。<br>
+    計分方式對應正式考卷：選擇題 50 分、計算與簡答題 50 分。數值題自動批改，簡答題依評分要點自評。<br>
+    <span id="fnote" hidden></span>
     統計學（一）· 銘傳大學資訊管理學系 · 林漢洲
   </footer>
 </div>
@@ -283,6 +295,187 @@ Object.keys(store.wrong||{}).forEach(id=>{
 });
 store.fixed = store.fixed || {};
 function save(){ try{ localStorage.setItem(KEY, JSON.stringify(store)); }catch(e){} }
+
+/* ── 練習紀錄回報 ───────────────────────────────────────────────
+   這是靜態網站，本身沒有伺服器，所以紀錄要送到老師自己的 Google Apps Script
+   網頁應用程式，由它寫進 Google 試算表。網址在 config.json 設定，留空則整個
+   功能關閉，網站行為與沒有這段程式時完全一樣（不會問學號）。
+
+   關於 IP：Apps Script 讀不到用戶端 IP，瀏覽器也拿不到可信任的 IP，
+   所以這裡不蒐集 IP，改記「學號」＋「裝置識別碼」（瀏覽器內隨機產生的一組
+   亂碼，可用來判斷是否同一台裝置，但無法反推是誰、在哪裡）。            */
+const REPORT = Object.assign({url:'', note:''}, DATA.meta.report || {});
+const REPORT_ON = /^https?:\/\//.test(REPORT.url);
+store.outbox = store.outbox || [];      // 尚未送出成功的紀錄，排隊等重送
+store.who = store.who || null;          // {sid 學號, name 姓名}
+
+function randId(){
+  try{ if(crypto.randomUUID) return crypto.randomUUID(); }catch(e){}
+  return Date.now().toString(36) + Math.random().toString(36).slice(2,10);
+}
+function deviceId(){
+  if(!store.uid){ store.uid = randId(); save(); }
+  return store.uid;
+}
+
+function enqueue(rec){
+  if(!REPORT_ON) return;
+  rec.v    = 1;
+  rec.rid  = randId();                  // 給伺服器端去重用
+  rec.uid  = deviceId();
+  rec.sid  = store.who ? store.who.sid  : '';
+  rec.name = store.who ? store.who.name : '';
+  rec.at   = new Date().toISOString();
+  try{ rec.tz = Intl.DateTimeFormat().resolvedOptions().timeZone || ''; }catch(e){ rec.tz=''; }
+  rec.ua   = (navigator.userAgent || '').slice(0,180);
+  store.outbox.push(rec);
+  if(store.outbox.length > 60) store.outbox = store.outbox.slice(-60);   // 不無限長大
+  save();
+  flush();
+}
+
+let flushing = false;
+async function flush(){
+  if(!REPORT_ON || flushing || !store.outbox.length){ paintWho(); return; }
+  if(navigator.onLine === false){ paintWho(); return; }
+  flushing = true; paintWho();
+  try{
+    while(store.outbox.length){
+      const body = JSON.stringify(store.outbox[0]);
+      let ok = false;
+      // text/plain 才不會觸發 CORS 預檢，Apps Script 無法回應預檢請求
+      try{
+        const r = await fetch(REPORT.url, {method:'POST', redirect:'follow',
+          headers:{'Content-Type':'text/plain;charset=utf-8'}, body});
+        ok = r.ok;
+      }catch(e){
+        // 讀不到回應（跨來源）時退回 no-cors：送得出去，但無法確認結果
+        try{
+          await fetch(REPORT.url, {method:'POST', mode:'no-cors',
+            headers:{'Content-Type':'text/plain;charset=utf-8'}, body});
+          ok = true;
+        }catch(e2){ ok = false; }
+      }
+      if(!ok) break;                    // 送不出去就留在佇列，下次再試
+      store.outbox.shift(); save();
+    }
+  } finally { flushing = false; paintWho(); }
+}
+window.addEventListener('online', flush);
+document.addEventListener('visibilitychange', ()=>{
+  if(document.visibilityState !== 'hidden') return;
+  reportUpdate();                                   // 自評後分數有變就補一筆
+  if(!REPORT_ON || !store.outbox.length) return;
+  // 關分頁的瞬間 fetch 會被中斷，改用 sendBeacon；重複送由伺服器端用 rid 去重
+  try{
+    const blob = new Blob([JSON.stringify(store.outbox[0])], {type:'text/plain;charset=utf-8'});
+    if(navigator.sendBeacon(REPORT.url, blob)){ store.outbox.shift(); save(); }
+  }catch(e){}
+});
+
+function paintWho(){
+  const el = document.querySelector('#who');
+  const fn = document.querySelector('#fnote');
+  if(fn){ fn.hidden = !REPORT_ON;
+    if(REPORT_ON) fn.innerHTML = `每次送出批改後，系統會把<b>學號、範圍、題數、分數與用時</b>回報給授課教師；不蒐集 IP 位址與所在位置。<br>`; }
+  if(!el) return;
+  if(!REPORT_ON){ el.hidden = true; return; }
+  el.hidden = false;
+  const n = store.outbox.length;
+  el.className = 'chip' + (n ? ' pend' : '');
+  el.textContent = store.who ? (store.who.sid + (n ? `　待回報 ${n}` : '')) : '輸入學號';
+  el.title = store.who ? `${store.who.name}　點一下可以更改學號`
+                       : '點一下輸入學號，練習紀錄才會回報給老師';
+}
+
+/* 身分頁：進站一次，之後存在瀏覽器裡 */
+function identPage(next){
+  S = null; setRail(0); document.querySelector('#hstat').textContent = '';
+  const w = store.who || {sid:'', name:''};
+  app.innerHTML = `
+    <h1>先輸入你的學號</h1>
+    <p class="lede">這樣老師才知道你練過。送出批改時，系統會回報
+      <b>學號、姓名、複習範圍、題數、分數、用時</b>與<b>答錯的題號</b>，
+      作為平時成績與課堂補強的依據。${REPORT.note ? '<br>' + REPORT.note : ''}</p>
+    <div class="idform">
+      <label>學號
+        <input type="text" id="i_sid" value="${w.sid}" placeholder="例如 11234567"
+          inputmode="numeric" autocomplete="off" spellcheck="false" maxlength="14"></label>
+      <label>姓名
+        <input type="text" id="i_name" value="${w.name}" placeholder="例如 王小明"
+          autocomplete="off" spellcheck="false" maxlength="20"></label>
+    </div>
+    <div class="err" id="err"></div>
+    <div class="actions">
+      <button class="btn" id="ok">${store.who ? '儲存' : '開始練習'}</button>
+      ${store.who ? `<button class="btn ghost" id="cancel">取消</button>` : ''}
+    </div>
+    <div class="note" style="margin-top:20px"><span class="lab">關於這些紀錄</span>
+      <b>不會</b>蒐集 IP 位址、定位或任何瀏覽紀錄。身分欄位只有你填的學號、姓名，
+      以及一組瀏覽器隨機產生的裝置識別碼（用來分辨是不是同一台裝置）。
+      作答內容本身留在你自己的瀏覽器，回報的是統計結果。
+      學號與姓名存在這台裝置上，換裝置要再輸入一次；按頁首的學號可以隨時更改。</div>`;
+  const fin = ()=>{
+    const sid  = document.querySelector('#i_sid').value.trim();
+    const name = document.querySelector('#i_name').value.trim();
+    const err  = document.querySelector('#err');
+    if(!/^[A-Za-z0-9]{4,14}$/.test(sid)){
+      err.textContent = '學號請填 4–14 位的英文或數字，不要有空白或符號。'; return; }
+    if(name.length < 2){ err.textContent = '請填姓名，至少兩個字。'; return; }
+    const changed = !store.who || store.who.sid !== sid || store.who.name !== name;
+    store.who = {sid, name}; save();
+    if(changed) enqueue({ev:'登入', scope:SCOPE, scope_name:scopeObj().name});
+    paintWho();
+    next();
+  };
+  document.querySelector('#ok').onclick = fin;
+  document.querySelector('#i_name').onkeydown = e=>{ if(e.key==='Enter') fin(); };
+  const c = document.querySelector('#cancel'); if(c) c.onclick = ()=>next();
+}
+
+/* 同一天內只記一次「開啟」，避免重新整理就灌一筆 */
+function touchDay(){
+  if(!REPORT_ON || !store.who) return;
+  const d = new Date().toISOString().slice(0,10);
+  if(store.day === d) return;
+  store.day = d; save();
+  enqueue({ev:'開啟', scope:SCOPE, scope_name:scopeObj().name});
+}
+
+/* 送出批改時回報一筆；簡答題自評會改變分數，離開前若有變動再補一筆 */
+function reportPractice(){
+  if(!REPORT_ON) return;
+  const t = totals(), ts = topicStats();
+  const mine = id => { const q = qById(id); return q && q.scope === SCOPE; };
+  const pend = S.calc.flatMap(q=>q.parts.map((p,pi)=>({q,p,pi})))
+    .filter(o=>o.p.type==='text' && !(S.rub[o.q.id+'.'+o.pi]||[]).length).length;
+  S.repScore = t.score;
+  enqueue({
+    ev:'練習', aid:S.aid, scope:SCOPE, scope_name:scopeObj().name, mode:S.mode, label:S.label,
+    n_mc:S.mc.length, n_calc:S.calc.length,
+    mc_right:S.mc.filter(q=>S.answers[q.id]===q.ansAt).length,
+    mc_pts:+t.mcPts.toFixed(1), calc_pts:+t.cPts.toFixed(1), score:t.score,
+    secs:Math.round((Date.now() - (S.t0 || Date.now()))/1000),
+    self_pending:pend,
+    wrong_n:Object.keys(store.wrong).filter(mine).length,
+    fixed_n:Object.keys(store.fixed).filter(mine).length,
+    weak:Object.entries(ts).filter(([,v])=>v.o && v.g/v.o < 0.6).map(([k])=>k).join('、'),
+    wrong_ids:S.mc.filter(q=>S.answers[q.id]!==q.ansAt).map(q=>q.id).join(' '),
+    qids:[...S.mc.map(q=>q.id), ...S.calc.map(q=>q.id)].join(' ')
+  });
+}
+function reportUpdate(){
+  if(!REPORT_ON || !S || !S.submitted || S.repScore === undefined) return;
+  const t = totals();
+  if(t.score === S.repScore) return;            // 自評沒有改變分數就不用補
+  const old = S.repScore; S.repScore = t.score;
+  enqueue({ev:'自評後更新', aid:S.aid, scope:SCOPE, scope_name:scopeObj().name, mode:S.mode,
+    label:S.label, n_mc:S.mc.length, n_calc:S.calc.length,
+    mc_right:S.mc.filter(q=>S.answers[q.id]===q.ansAt).length,
+    mc_pts:+t.mcPts.toFixed(1), calc_pts:+t.cPts.toFixed(1), score:t.score,
+    secs:Math.round((Date.now() - (S.t0 || Date.now()))/1000),
+    note:`自評前 ${old} 分`});
+}
 
 /* ── 複習範圍（首頁的「複習項目」）── */
 const SCOPES = DATA.meta.scopes || [{key:'midterm',name:'期中考複習',sub:'',chs:[1,2,3,4,5]}];
@@ -449,6 +642,7 @@ function wrongList(){
 
 /* ── 首頁 ── */
 function home(){
+  reportUpdate();                      // 離開成績頁前，自評過就補一筆紀錄
   S=null; setRail(0); $('#hstat').textContent='';
   const h=store.hist, sc=scopeObj();
   const inScope = id => { const q=[...DATA.mc,...DATA.calc].find(x=>x.id===id); return q && q.scope===SCOPE; };
@@ -556,7 +750,8 @@ function start(mode, arg){
     const order = shuffle([0,1,2,3]);
     return {...q, order, ansAt: order.indexOf(q.ans)};
   });
-  S = {mode, arg, label, mc, calc, answers:{}, rub:{}, hints:{}, submitted:false, instant: mode!=='exam'};
+  S = {mode, arg, label, mc, calc, answers:{}, rub:{}, hints:{},
+       submitted:false, instant: mode!=='exam', t0: Date.now(), aid: randId()};
   render();
 }
 
@@ -784,6 +979,7 @@ function submit(){
   save();
   render();
   showScore(false);
+  reportPractice();
 }
 function markWrong(id){
   const w = store.wrong[id] || {n:0, at:0};
@@ -842,7 +1038,7 @@ function showScore(update){
   </div>`;
   const old=$('.score');
   if(old){ old.outerHTML=html; } else { app.insertAdjacentHTML('afterbegin', html); }
-  $('#again').onclick=()=>start(S.mode, S.arg);
+  $('#again').onclick=()=>{ reportUpdate(); start(S.mode, S.arg); };
   $('#hm').onclick=home;
   if(!update){
     store.hist.push({scope:SCOPE, score:t.score, label:S.label, at:Date.now()});
@@ -855,5 +1051,16 @@ function showScore(update){
 
 $('#fratio').textContent = Math.round(DATA.meta.lecture_ratio*100)+'%';
 paintScope();
-store.scope ? home() : scopePick();
+paintWho();
+
+const landing = ()=>{ touchDay(); flush(); store.scope ? home() : scopePick(); };
+const who = $('#who');
+if(who) who.onclick = ()=>{
+  const back = S;                      // 練習中按學號，改完回到原本那一份卷
+  identPage(()=>{ touchDay(); flush();
+    if(back){ S = back; render(); } else { store.scope ? home() : scopePick(); } });
+};
+
+if(REPORT_ON && !store.who) identPage(landing);
+else landing();
 </script>
