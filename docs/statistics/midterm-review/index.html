@@ -106,17 +106,25 @@ button{font:inherit;cursor:pointer}
 .scopebar .btn{margin-left:auto}
 .hintwrap{margin-top:10px}
 .hintbox[hidden],.hintbtn[hidden]{display:none}
-.hintbox{margin-top:10px;padding:10px 14px;border-radius:3px;
-  background:#fdf6e9;border:1px solid #e4cd9f;border-left:3px solid var(--gold);
-  font-size:14.5px;line-height:1.65}
-.hintbox .lab{display:block;font-weight:700;color:#8a6412;margin-bottom:3px;font-size:13px}
-.why{margin-top:10px;padding:10px 14px;border-radius:3px;font-size:14.5px;line-height:1.7;
-  border:1px solid var(--line);border-left:3px solid var(--line)}
-.why .lab{display:block;font-weight:700;margin-bottom:3px;font-size:13px}
-.why.mine{background:#fdf2f0;border-color:#e6c3bc;border-left-color:#a8443a}
-.why.mine .lab{color:#a8443a}
-.why.good{background:#f1f8f4;border-color:#bfdccb;border-left-color:#2e7a5e}
-.why.good .lab{color:#2e7a5e}
+/* 底色與文字色一律走佈景變數，深色模式才不會變成白字配淺底 */
+.hintbox{margin-top:10px;padding:12px 14px;border-radius:5px;
+  background:var(--gold-soft);border:1px solid var(--line);
+  border-left:3px solid var(--gold);color:var(--ink);
+  font-size:13.5px;line-height:1.8}
+.hintbox .lab{display:block;font-size:11px;letter-spacing:.12em;
+  font-weight:700;color:var(--gold);margin-bottom:4px}
+.hintbox b{color:var(--gold)}
+.why{margin-top:11px;padding:12px 14px;border-radius:5px;color:var(--ink);
+  font-size:13.5px;line-height:1.8;border:1px solid var(--line);
+  border-left:3px solid var(--line)}
+.why .lab{display:block;font-size:11px;letter-spacing:.12em;
+  font-weight:700;margin-bottom:4px}
+.why.mine{background:var(--bad-soft);border-left-color:var(--bad)}
+.why.mine .lab{color:var(--bad)}
+.why.mine b{color:var(--bad)}
+.why.good{background:var(--good-soft);border-left-color:var(--good)}
+.why.good .lab{color:var(--good)}
+.why.good b{color:var(--good)}
 .btn.ghost:hover{border-color:var(--navy);opacity:1}
 .btn:disabled{opacity:.4;cursor:not-allowed}
 
