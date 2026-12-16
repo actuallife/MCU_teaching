@@ -91,7 +91,8 @@ button{font:inherit;cursor:pointer}
   font-size:14px;color:var(--ink)}
 .scopebar .sub{color:var(--mute)}
 .scopebar .btn{margin-left:auto}
-.hintrow{margin-top:10px}
+.hintwrap{margin-top:10px}
+.hintbox[hidden],.hintbtn[hidden]{display:none}
 .hintbox{margin-top:10px;padding:10px 14px;border-radius:3px;
   background:#fdf6e9;border:1px solid #e4cd9f;border-left:3px solid var(--gold);
   font-size:14.5px;line-height:1.65}
@@ -289,6 +290,15 @@ function pickSpread(pool, n, keyOf){
   return shuffle(out).slice(0,n);
 }
 const esc = s => String(s);
+function hintHTML(key, text){
+  if(!text || !String(text).trim()) return '';     // 沒有提示就不要畫出空盒子
+  const open = !!(S && S.hints && S.hints[key]);
+  return `<div class="hintwrap">
+    <button class="btn ghost tiny hintbtn" data-hint="${key}" ${open?'hidden':''}>想不出來？給我提示</button>
+    <div class="hintbox" data-hintbox="${key}" ${open?'':'hidden'}><span class="lab">想一想</span>${esc(text)}</div>
+  </div>`;
+}
+
 function tableHTML(t){
   if(!t) return '';
   let h='<div class="tw"><table><thead><tr>'+t.head.map(c=>'<th>'+esc(c)+'</th>').join('')+'</tr></thead><tbody>';
@@ -494,12 +504,7 @@ function mcHTML(q,i){
       aria-pressed="${a===k}"><span class="k">${letters[k]}</span><span class="v">${q.opts[oi]}</span></button>`;
   }).join('');
   // 引導提示：作答前可以自己按開，點出該往哪裡想，但不給答案
-  let hint='';
-  if(q.hint && !done){
-    hint = S.hints[q.id]
-      ? `<div class="hintbox"><span class="lab">想一想</span>${q.hint}</div>`
-      : `<div class="hintrow"><button class="btn ghost tiny" data-hint="${q.id}">想不出來？給我提示</button></div>`;
-  }
+  const hint = done ? '' : hintHTML(q.id, q.hint);
   let sol='';
   if(done){
     const right = a===q.ansAt;
@@ -533,11 +538,7 @@ function calcHTML(q,i){
         inputmode="decimal" autocomplete="off">
         ${p.unit?`<span class="unit">${p.unit}</span>`:''}
         <span class="tolnote">容許誤差 ±${p.tol}</span></div>`;
-      if(p.hint && !S.submitted){
-        field += S.hints[key]
-          ? `<div class="hintbox"><span class="lab">想一想</span>${p.hint}</div>`
-          : `<div class="hintrow"><button class="btn ghost tiny" data-hint="${key}">想不出來？給我提示</button></div>`;
-      }
+      if(!S.submitted) field += hintHTML(key, p.hint);
       if(S.submitted){
         const ok = gradeNum(p, v);
         sol=`<div class="sol ${ok?'good':'bad'}"><span class="lab">${
@@ -622,9 +623,13 @@ function refreshVerdict(key){
 }
 
 function wire(){
-  // 引導提示：按一次展開，記在本次作答的狀態裡
+  // 引導提示：就地展開，不重繪整頁，畫面不會跳動
   app.querySelectorAll('[data-hint]').forEach(b=>b.onclick=()=>{
-    S.hints[b.dataset.hint]=true; render();
+    const k = b.dataset.hint;
+    S.hints[k] = true;
+    const box = app.querySelector(`[data-hintbox="${CSS.escape(k)}"]`);
+    if(box) box.hidden = false;
+    b.hidden = true;
   });
   app.querySelectorAll('.opt').forEach(b=>b.onclick=()=>{
     const qid=b.dataset.q;
