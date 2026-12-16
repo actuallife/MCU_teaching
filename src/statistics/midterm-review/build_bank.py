@@ -18,10 +18,11 @@ HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE / "bank"))
 
 import common                                   # noqa: E402
-import ch1, ch2, ch3, ch4, ch5                  # noqa: E402,F401
+import ch1, ch2, ch3, ch4, ch5, ch6, ch7        # noqa: E402,F401
 
 MC, CALC = common.MC, common.CALC
 CHAPTERS = common.CHAPTERS
+SCOPES = common.SCOPES
 
 # ───────────────────────────────── 驗證
 
@@ -62,8 +63,28 @@ lec = sum(1 for q in MC if q["lecture"]) + sum(1 for q in CALC if q["lecture"])
 ratio = lec / len(ids)
 chk("講義相似範例佔比 ≥ 70%", ratio >= 0.70, f"{lec}/{len(ids)} = {ratio*100:.1f}%")
 
-chk("五個章節都有題目",
+chk("每一章都有題目",
     {q["ch"] for q in MC} == set(CHAPTERS) and {q["ch"] for q in CALC} == set(CHAPTERS))
+
+# 兩個複習範圍各自都要出得了卷
+for sk, sc in SCOPES.items():
+    m = sum(1 for q in MC if q["scope"] == sk)
+    k = sum(1 for q in CALC if q["scope"] == sk)
+    chk(f"{sc['name']} 題數足夠出卷", m >= 20 and k >= 5, f"選擇 {m}　計算 {k}")
+
+# 期末範圍（第 6、7 章）是新增的，要求每題都有引導提示與逐選項回饋
+fin_mc = [q for q in MC if q["scope"] == "final"]
+chk("期末範圍選擇題都有引導提示",
+    all(q.get("hint") for q in fin_mc),
+    "缺：" + "、".join(q["id"] for q in fin_mc if not q.get("hint")))
+chk("期末範圍選擇題都有四則逐選項回饋",
+    all(q.get("why") and len(q["why"]) == 4 for q in fin_mc),
+    "缺：" + "、".join(q["id"] for q in fin_mc if not q.get("why")))
+fin_num = [(q["id"], p) for q in CALC if q["scope"] == "final"
+           for p in q["parts"] if p["type"] == "num"]
+chk("期末範圍數值小題都有引導提示",
+    all(p.get("hint") for _, p in fin_num),
+    "缺：" + "、".join(i for i, p in fin_num if not p.get("hint")))
 
 for c in sorted(CHAPTERS):
     m = sum(1 for q in MC if q["ch"] == c)
@@ -103,7 +124,11 @@ all_ok = all(ok for _, ok, _ in checks)
 out = {
     "meta": {
         "course": "統計學（一）",
-        "scope": "期中考範圍　第 1 – 5 章",
+        "scope": "期中考範圍　第 1 – 5 章　＋　期末考範圍　第 6 – 7 章",
+        "scopes": [{**sc,
+                    "n_mc": sum(1 for q in MC if q["scope"] == k),
+                    "n_calc": sum(1 for q in CALC if q["scope"] == k)}
+                   for k, sc in SCOPES.items()],
         "chapters": [{"ch": c, "name": CHAPTERS[c],
                       "n_mc": sum(1 for q in MC if q["ch"] == c),
                       "n_calc": sum(1 for q in CALC if q["ch"] == c)}
@@ -133,6 +158,10 @@ def main():
         k = [q for q in CALC if q["ch"] == c]
         l_ = sum(1 for q in m + k if q["lecture"])
         print(f"{c:<4}{CHAPTERS[c]:<22}{len(m):>6}{len(k):>6}{l_:>8}")
+
+    print("\n複習範圍")
+    for sc in out["meta"]["scopes"]:
+        print(f"  {sc['name']}（{sc['sub']}）　選擇 {sc['n_mc']} 題、計算 {sc['n_calc']} 大題")
 
     print("\n驗證")
     bad = 0

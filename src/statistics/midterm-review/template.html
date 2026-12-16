@@ -1,4 +1,4 @@
-<title>統計學期中考複習</title>
+<title>統計學複習系統</title>
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -85,6 +85,24 @@ button{font:inherit;cursor:pointer}
   color:var(--on-navy);font-weight:500;font-size:14px;transition:opacity .15s}
 .btn:hover{opacity:.86}
 .btn.ghost{background:transparent;color:var(--navy);border-color:var(--line)}
+.btn.tiny{padding:5px 12px;font-size:13px}
+.scopebar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:0 0 14px;
+  padding:8px 14px;background:var(--card);border:1px solid var(--line);border-radius:3px;
+  font-size:14px;color:var(--ink)}
+.scopebar .sub{color:var(--mute)}
+.scopebar .btn{margin-left:auto}
+.hintrow{margin-top:10px}
+.hintbox{margin-top:10px;padding:10px 14px;border-radius:3px;
+  background:#fdf6e9;border:1px solid #e4cd9f;border-left:3px solid var(--gold);
+  font-size:14.5px;line-height:1.65}
+.hintbox .lab{display:block;font-weight:700;color:#8a6412;margin-bottom:3px;font-size:13px}
+.why{margin-top:10px;padding:10px 14px;border-radius:3px;font-size:14.5px;line-height:1.7;
+  border:1px solid var(--line);border-left:3px solid var(--line)}
+.why .lab{display:block;font-weight:700;margin-bottom:3px;font-size:13px}
+.why.mine{background:#fdf2f0;border-color:#e6c3bc;border-left-color:#a8443a}
+.why.mine .lab{color:#a8443a}
+.why.good{background:#f1f8f4;border-color:#bfdccb;border-left-color:#2e7a5e}
+.why.good .lab{color:#2e7a5e}
 .btn.ghost:hover{border-color:var(--navy);opacity:1}
 .btn:disabled{opacity:.4;cursor:not-allowed}
 
@@ -212,7 +230,7 @@ footer{margin-top:34px;padding-top:16px;border-top:1px solid var(--line);
 
 <header>
   <div class="hrow">
-    <div class="brand">期中考複習<small>統計學（一）· 第 1 – 5 章</small></div>
+    <div class="brand" id="brand">統計學複習<small>統計學（一）</small></div>
     <div class="hspace"></div>
     <div class="hstat" id="hstat"></div>
   </div>
@@ -222,7 +240,7 @@ footer{margin-top:34px;padding-top:16px;border-top:1px solid var(--line);
 <div class="wrap">
   <main id="app"></main>
   <footer>
-    題目取材自第 1 – 5 章課堂講義與作業，<span class="num" id="fratio"></span> 為講義範例的相似題（換情境、換數字，解法結構相同）。<br>
+    <span id="fscope">題目取材自課堂講義與作業</span>，<span class="num" id="fratio"></span> 為講義範例的相似題（換情境、換數字，解法結構相同）。<br>
     計分方式對應期中考：選擇題 50 分、計算與簡答題 50 分。數值題自動批改，簡答題依評分要點自評。<br>
     統計學（一）· 銘傳大學資訊管理學系 · 林漢洲
   </footer>
@@ -238,6 +256,21 @@ const KEY='w7review.v1';
 let store = {hist:[], wrong:{}, seen:{}};
 try{ const raw=localStorage.getItem(KEY); if(raw) store=Object.assign(store, JSON.parse(raw)); }catch(e){}
 function save(){ try{ localStorage.setItem(KEY, JSON.stringify(store)); }catch(e){} }
+
+/* ── 複習範圍（首頁的「複習項目」）── */
+const SCOPES = DATA.meta.scopes || [{key:'midterm',name:'期中考複習',sub:'',chs:[1,2,3,4,5]}];
+let SCOPE = store.scope && SCOPES.some(s=>s.key===store.scope) ? store.scope : SCOPES[SCOPES.length-1].key;
+function scopeObj(){ return SCOPES.find(s=>s.key===SCOPE) || SCOPES[0]; }
+function setScope(k){ SCOPE=k; store.scope=k; save(); paintScope(); }
+function paintScope(){
+  const sc = scopeObj();
+  const b = $('#brand'); if(b) b.innerHTML = `${sc.name}<small>統計學（一）· ${sc.sub}</small>`;
+  const f = $('#fscope'); if(f) f.textContent = `題目取材自${sc.sub}的課堂講義、作業與隨堂測驗`;
+  document.title = `統計學${sc.name}`;
+}
+function POOL_MC(){ return DATA.mc.filter(q=>q.scope===SCOPE); }
+function POOL_CALC(){ return DATA.calc.filter(q=>q.scope===SCOPE); }
+function CHAPS(){ const chs=scopeObj().chs; return DATA.meta.chapters.filter(c=>chs.includes(c.ch)); }
 
 /* ── 工具 ── */
 function shuffle(a){ a=a.slice(); for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]];} return a; }
@@ -266,48 +299,82 @@ function tableHTML(t){
 /* ── 狀態 ── */
 let S = null;   // {mode,label,mc:[],calc:[],answers:{},submitted:false}
 
+/* ── 複習項目（範圍）選單 ── */
+const SCOPE_COPY = {
+  midterm: {
+    title: "把期中考範圍練到不用想",
+    tip: `整個範圍最常見的失分點有四個：<b>百分位數的 Lp 算出來是「位置」不是「數值」</b>，是小數還要內插；
+      <b>條件機率 P(B|A) 與 P(A|B) 寫反</b>；
+      <b>二項公式把失敗次數的指數寫成 n 而不是 n−x</b>；
+      <b>卜瓦松的 μ 沒換算成題目問的那段區間</b>（算錯不會報錯）。`
+  },
+  final: {
+    title: "把期末考範圍練到不用想",
+    tip: `這個範圍最常見的失分點有五個：<b>查表查到的是「左邊」的面積</b>，要右邊得再用 1 去減；
+      <b>反查時忘了判斷門檻該在平均數的哪一邊</b>，符號就反了；
+      <b>常態近似忘了加 ±0.5</b>，或是加錯方向；
+      <b>算 x̄ 的機率時分母用成 σ 而不是標準誤 σ/√n</b>；
+      <b>n/N &gt; 0.05 時忘了乘有限母體校正因子</b>。這五點在題庫裡都刻意安排了題目。`
+  }
+};
+
+function scopePick(){
+  S=null; setRail(0); $('#hstat').textContent='';
+  app.innerHTML = `
+    <h1>選一個複習項目</h1>
+    <p class="lede">兩個範圍的題庫是分開的，錯題本與練習紀錄共用。隨時可以切換。</p>
+    <div class="modes">${SCOPES.map(sc=>`
+      <button class="mode" data-s="${sc.key}"><b>${sc.name}</b>
+        <span>${sc.sub}　共 ${sc.n_mc} 題選擇、${sc.n_calc} 大題計算與簡答。
+          每次重新抽題、選項重新排列，同一份可以一直做。</span>
+        <em>${sc.sub}</em></button>`).join('')}</div>`;
+  app.querySelectorAll('.mode').forEach(b=>b.onclick=()=>{ setScope(b.dataset.s); home(); });
+}
+
 /* ── 首頁 ── */
 function home(){
   S=null; setRail(0); $('#hstat').textContent='';
-  const h=store.hist, n=Object.keys(store.wrong).length;
-  const last = h.length ? h[h.length-1] : null;
-  const tot = DATA.mc.length + DATA.calc.length;
+  const h=store.hist, sc=scopeObj();
+  const inScope = id => { const q=[...DATA.mc,...DATA.calc].find(x=>x.id===id); return q && q.scope===SCOPE; };
+  const n = Object.keys(store.wrong).filter(inScope).length;
+  const last = h.filter(r=>!r.scope || r.scope===SCOPE).slice(-1)[0] || null;
+  const tot = POOL_MC().length + POOL_CALC().length;
+  const copy = SCOPE_COPY[SCOPE] || {title:sc.name, tip:""};
   app.innerHTML = `
-    <h1>把期中考範圍練到不用想</h1>
-    <p class="lede">第 1 到 5 章共 ${tot} 題，每次重新抽題、選項重新排列，所以同一份可以一直做。
-      每題都附完整詳解與出處，錯過的題會自動進錯題本。</p>
+    <div class="scopebar">複習項目　<b>${sc.name}</b>　<span class="sub">${sc.sub}</span>
+      ${SCOPES.length>1?`<button class="btn ghost tiny" id="swap">換一個範圍</button>`:''}</div>
+    <h1>${copy.title}</h1>
+    <p class="lede">${sc.sub}共 ${tot} 題，每次重新抽題、選項重新排列，所以同一份可以一直做。
+      每題都附<b>作答前的引導提示</b>與<b>答錯時的逐選項說明</b>，錯過的題會自動進錯題本。</p>
     <div class="modes">
       <button class="mode" data-m="exam"><b>模擬測驗</b>
-        <span>照期中考比重出一份卷：選擇題 10 題（50 分）＋ 計算與簡答 3 大題（50 分），題目橫跨五章。作答完一次送出、一次看詳解。</span>
+        <span>照期末考比重出一份卷：選擇題 10 題（50 分）＋ 計算與簡答 3 大題（50 分）。作答完一次送出、一次看詳解。</span>
         <em>全範圍 · 約 40 分鐘</em></button>
       <button class="mode" data-m="chap"><b>單章練習</b>
-        <span>挑一章集中練，每題答完立刻看詳解。某一章特別沒把握的時候用這個。</span>
-        <em>五章 · 每次 6 題</em></button>
+        <span>挑一章集中練，每題答完立刻看詳解與逐選項說明。某一章特別沒把握的時候用這個。</span>
+        <em>${CHAPS().length} 章 · 每次 6 題</em></button>
       <button class="mode" data-m="drill"><b>主題練習</b>
-        <span>挑一個細部主題，例如百分位數內插、貝氏定理、區間換算。針對弱點用這個。</span>
-        <em>${DATA.meta.topics.length} 個主題</em></button>
+        <span>挑一個細部主題，例如連續校正因子、反查求門檻、有限母體校正。針對弱點用這個。</span>
+        <em>${new Set([...POOL_MC(),...POOL_CALC()].map(q=>q.topic)).size} 個主題</em></button>
       <button class="mode" data-m="wrong" ${n?'':'disabled'}><b>錯題複習</b>
-        <span>${n?'只出之前答錯的題目。答對兩次才會從錯題本移除。':'還沒有錯題紀錄。先做一次模擬測驗或單章練習。'}</span>
+        <span>${n?'只出這個範圍裡之前答錯的題目。答對兩次才會從錯題本移除。':'這個範圍還沒有錯題紀錄。先做一次模擬測驗或單章練習。'}</span>
         <em>目前 ${n} 題</em></button>
     </div>
     ${last?`<div class="hist">上次成績　<span class="num">${last.score}</span> / 100　·　${last.label}　·　共練習 <span class="num">${h.length}</span> 次</div>`:''}
-    <div class="note"><span class="lab">考前提醒</span>
-      整個範圍最常見的失分點有四個：<b>百分位數的 Lp 算出來是「位置」不是「數值」</b>，是小數還要內插；
-      <b>條件機率 P(B|A) 與 P(A|B) 寫反</b>；
-      <b>二項公式把失敗次數的指數寫成 n 而不是 n−x</b>；
-      <b>卜瓦松的 μ 沒換算成題目問的那段區間</b>（算錯不會報錯）。這四點在題庫裡都刻意安排了題目。</div>`;
+    ${copy.tip?`<div class="note"><span class="lab">考前提醒</span>${copy.tip}這些在題庫裡都刻意安排了題目。</div>`:''}`;
   app.querySelectorAll('.mode').forEach(b=>b.onclick=()=>{
     const m=b.dataset.m;
     if(m==='chap') chapterPick();
     else if(m==='drill') topicPick();
     else start(m);
   });
+  const sw=$('#swap'); if(sw) sw.onclick=scopePick;
 }
 
 function chapterPick(){
   app.innerHTML = `<h1>選一章</h1>
     <p class="lede">每章抽 5 題選擇題與 1 大題計算，答完一題立刻看詳解。</p>
-    <div class="modes">${DATA.meta.chapters.map(c=>
+    <div class="modes">${CHAPS().map(c=>
       `<button class="mode" data-c="${c.ch}"><b>第 ${c.ch} 章　${c.name}</b>
         <em>選擇 ${c.n_mc} 題 · 計算 ${c.n_calc} 大題</em></button>`).join('')}</div>
     <div class="actions"><button class="btn ghost" id="back">回首頁</button></div>`;
@@ -323,12 +390,12 @@ function topicPick(){
     const k=q.ch+'|'+q.topic;
     if(!seen.has(k)){ seen.add(k); byCh[q.ch].topics.push(q.topic); }
   });
-  const blocks = DATA.meta.chapters.map(c=>{
+  const blocks = CHAPS().map(c=>{
     const ts = byCh[c.ch].topics;
     if(!ts.length) return '';
     return `<h2 style="margin-top:22px">第 ${c.ch} 章　${c.name}</h2>
       <div class="modes">${ts.map(t=>{
-        const n = DATA.mc.filter(q=>q.topic===t).length + DATA.calc.filter(q=>q.topic===t).length;
+        const n = POOL_MC().filter(q=>q.topic===t).length + POOL_CALC().filter(q=>q.topic===t).length;
         return `<button class="mode" data-t="${t}"><b>${t}</b><em>題庫 ${n} 題</em></button>`;
       }).join('')}</div>`;
   }).join('');
@@ -345,26 +412,26 @@ function start(mode, arg){
   let mc=[], calc=[], label='';
   if(mode==='exam'){
     // 依章節分散抽題，讓一份卷橫跨五章
-    mc = pickSpread(DATA.mc, 10, q=>q.ch);
-    calc = pickSpread(DATA.calc, 3, q=>q.ch);
+    mc = pickSpread(POOL_MC(), 10, q=>q.ch);
+    calc = pickSpread(POOL_CALC(), 3, q=>q.ch);
     label='模擬測驗';
   } else if(mode==='chap'){
     const ch=+arg;
-    const m=DATA.mc.filter(q=>q.ch===ch), c=DATA.calc.filter(q=>q.ch===ch);
+    const m=POOL_MC().filter(q=>q.ch===ch), c=POOL_CALC().filter(q=>q.ch===ch);
     mc = pickSpread(m, Math.min(5, m.length));
     calc = shuffle(c).slice(0, 1);
-    const nm=(DATA.meta.chapters.find(x=>x.ch===ch)||{}).name||'';
+    const nm=(CHAPS().find(x=>x.ch===ch)||{}).name||'';
     label='單章練習 · 第 '+ch+' 章 '+nm;
   } else if(mode==='drill'){
     const topic=arg;
-    const m=DATA.mc.filter(q=>q.topic===topic), c=DATA.calc.filter(q=>q.topic===topic);
+    const m=POOL_MC().filter(q=>q.topic===topic), c=POOL_CALC().filter(q=>q.topic===topic);
     mc = shuffle(m).slice(0, Math.min(5, m.length));
     calc = shuffle(c).slice(0, 1);
     label='主題練習 · '+topic;
   } else {
     const ids=Object.keys(store.wrong);
-    mc = shuffle(DATA.mc.filter(q=>ids.includes(q.id))).slice(0,8);
-    calc = shuffle(DATA.calc.filter(q=>ids.includes(q.id))).slice(0,2);
+    mc = shuffle(POOL_MC().filter(q=>ids.includes(q.id))).slice(0,8);
+    calc = shuffle(POOL_CALC().filter(q=>ids.includes(q.id))).slice(0,2);
     label='錯題複習';
   }
   // 每題各自打亂選項，並記住正解搬到哪裡
@@ -372,7 +439,7 @@ function start(mode, arg){
     const order = shuffle([0,1,2,3]);
     return {...q, order, ansAt: order.indexOf(q.ans)};
   });
-  S = {mode, arg, label, mc, calc, answers:{}, rub:{}, submitted:false, instant: mode!=='exam'};
+  S = {mode, arg, label, mc, calc, answers:{}, rub:{}, hints:{}, submitted:false, instant: mode!=='exam'};
   render();
 }
 
@@ -426,17 +493,33 @@ function mcHTML(q,i){
     return `<button class="${cls}" data-q="${q.id}" data-k="${k}" ${done?'disabled':''}
       aria-pressed="${a===k}"><span class="k">${letters[k]}</span><span class="v">${q.opts[oi]}</span></button>`;
   }).join('');
+  // 引導提示：作答前可以自己按開，點出該往哪裡想，但不給答案
+  let hint='';
+  if(q.hint && !done){
+    hint = S.hints[q.id]
+      ? `<div class="hintbox"><span class="lab">想一想</span>${q.hint}</div>`
+      : `<div class="hintrow"><button class="btn ghost tiny" data-hint="${q.id}">想不出來？給我提示</button></div>`;
+  }
   let sol='';
   if(done){
     const right = a===q.ansAt;
-    sol=`<div class="sol ${right?'good':'bad'}"><span class="lab">${
+    // 答錯時，先針對「你選的那一個」說明錯在哪，再看完整詳解
+    let mine='';
+    if(q.why && a!==undefined && !right){
+      mine = `<div class="why mine"><span class="lab">你選了 ${letters[a]}</span>${q.why[q.order[a]]}</div>`;
+    }
+    let good='';
+    if(q.why){
+      good = `<div class="why good"><span class="lab">正解 ${letters[q.ansAt]}</span>${q.why[q.order[q.ansAt]]}</div>`;
+    }
+    sol=`${mine}${good}<div class="sol ${right?'good':'bad'}"><span class="lab">${
       a===undefined?'未作答　正解 '+letters[q.ansAt]
       : right?'答對':'答錯　正解 '+letters[q.ansAt]}</span>${q.exp}</div>`;
   }
   return `<section class="q is-mc" id="sec_${q.id}"><div class="qhead"><span class="qno">${i+1}</span>${srcTag(q)}
     ${done?`<span class="verdict ${a===q.ansAt?'ok':'no'}">${a===q.ansAt?'＋'+fmtPt(50/S.mc.length):'0'} 分</span>`:''}</div>
     <div class="stem">${q.q}</div>${tableHTML(q.table)}
-    <div class="opts">${opts}</div>${sol}</section>`;
+    <div class="opts">${opts}</div>${hint}${sol}</section>`;
 }
 
 function calcHTML(q,i){
@@ -450,6 +533,11 @@ function calcHTML(q,i){
         inputmode="decimal" autocomplete="off">
         ${p.unit?`<span class="unit">${p.unit}</span>`:''}
         <span class="tolnote">容許誤差 ±${p.tol}</span></div>`;
+      if(p.hint && !S.submitted){
+        field += S.hints[key]
+          ? `<div class="hintbox"><span class="lab">想一想</span>${p.hint}</div>`
+          : `<div class="hintrow"><button class="btn ghost tiny" data-hint="${key}">想不出來？給我提示</button></div>`;
+      }
       if(S.submitted){
         const ok = gradeNum(p, v);
         sol=`<div class="sol ${ok?'good':'bad'}"><span class="lab">${
@@ -534,6 +622,10 @@ function refreshVerdict(key){
 }
 
 function wire(){
+  // 引導提示：按一次展開，記在本次作答的狀態裡
+  app.querySelectorAll('[data-hint]').forEach(b=>b.onclick=()=>{
+    S.hints[b.dataset.hint]=true; render();
+  });
   app.querySelectorAll('.opt').forEach(b=>b.onclick=()=>{
     const qid=b.dataset.q;
     S.answers[qid] = +b.dataset.k;
@@ -633,7 +725,7 @@ function showScore(update){
   $('#again').onclick=()=>start(S.mode, S.arg);
   $('#hm').onclick=home;
   if(!update){
-    store.hist.push({score:t.score, label:S.label, at:Date.now()});
+    store.hist.push({scope:SCOPE, score:t.score, label:S.label, at:Date.now()});
     if(store.hist.length>50) store.hist=store.hist.slice(-50);
     save();
     window.scrollTo({top:0,behavior:'smooth'});
@@ -642,5 +734,6 @@ function showScore(update){
 }
 
 $('#fratio').textContent = Math.round(DATA.meta.lecture_ratio*100)+'%';
-home();
+paintScope();
+store.scope ? home() : scopePick();
 </script>
