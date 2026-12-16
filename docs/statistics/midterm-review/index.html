@@ -104,6 +104,19 @@ button{font:inherit;cursor:pointer}
   font-size:14px;color:var(--ink)}
 .scopebar .sub{color:var(--mute)}
 .scopebar .btn{margin-left:auto}
+h2.sub{font-family:var(--f-head);font-size:17px;margin:26px 0 10px;color:var(--ink)}
+.wlist{display:flex;flex-direction:column;gap:8px}
+.wrow{display:grid;grid-template-columns:1fr auto;gap:10px;align-items:start;
+  padding:11px 14px;background:var(--card);border:1px solid var(--line);
+  border-left:3px solid var(--bad);border-radius:3px}
+.wrow.done{border-left-color:var(--good);opacity:.78}
+.wmeta{font-size:12px;color:var(--ink-3)}
+.wcnt{margin-left:8px;color:var(--ink-2)}
+.wq{margin-top:3px;font-size:14px;color:var(--ink);line-height:1.6}
+.wact{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+.wsol{grid-column:1/-1;min-width:0}
+.wsol[hidden]{display:none}
+@media (max-width:560px){ .wrow{grid-template-columns:1fr} .wact{justify-content:flex-start} }
 .hintwrap{margin-top:10px}
 .hintbox[hidden],.hintbtn[hidden]{display:none}
 /* 底色與文字色一律走佈景變數，深色模式才不會變成白字配淺底 */
@@ -277,8 +290,13 @@ const app = $('#app');
 
 /* ── 持久化（可能被瀏覽器拒絕，全部包 try/catch） ── */
 const KEY='w7review.v1';
-let store = {hist:[], wrong:{}, seen:{}};
+let store = {hist:[], wrong:{}, seen:{}, fixed:{}};
 try{ const raw=localStorage.getItem(KEY); if(raw) store=Object.assign(store, JSON.parse(raw)); }catch(e){}
+// 舊版的 store.wrong[id] 是 true，升級成 {n:答錯次數, at:最後答錯時間}
+Object.keys(store.wrong||{}).forEach(id=>{
+  if(store.wrong[id]===true) store.wrong[id]={n:1, at:0};
+});
+store.fixed = store.fixed || {};
 function save(){ try{ localStorage.setItem(KEY, JSON.stringify(store)); }catch(e){} }
 
 /* ── 複習範圍（首頁的「複習項目」）── */
@@ -364,6 +382,86 @@ function scopePick(){
   app.querySelectorAll('.mode').forEach(b=>b.onclick=()=>{ setScope(b.dataset.s); home(); });
 }
 
+
+/* ── 錯題紀錄 ── */
+function qById(id){ return [...DATA.mc, ...DATA.calc].find(q=>q.id===id); }
+function ymd(t){ if(!t) return '—'; const d=new Date(t);
+  return `${d.getMonth()+1}/${d.getDate()}`; }
+
+function wrongList(){
+  S=null; setRail(0); $('#hstat').textContent='';
+  const mine = id => { const q=qById(id); return q && q.scope===SCOPE; };
+  const wrong = Object.keys(store.wrong).filter(mine)
+      .sort((a,b)=>(store.wrong[b].n-store.wrong[a].n) || (store.wrong[b].at-store.wrong[a].at));
+  const fixed = Object.keys(store.fixed).filter(mine)
+      .sort((a,b)=>store.fixed[b].at-store.fixed[a].at);
+
+  const row = (id, done) => {
+    const q=qById(id); if(!q) return '';
+    const rec = done ? store.fixed[id] : store.wrong[id];
+    const stem = (q.q || q.stem || '').replace(/<[^>]+>/g,'').slice(0,58);
+    return `<div class="wrow${done?' done':''}">
+      <div class="wmain">
+        <div class="wmeta">第 ${q.ch} 章 · ${q.topic}
+          <span class="wcnt">${done?`答錯過 ${rec.n} 次，已於 ${ymd(rec.at)} 訂正`
+                                  :`答錯 ${rec.n} 次 · 最後 ${ymd(rec.at)}`}</span></div>
+        <div class="wq">${stem}${stem.length>=58?'…':''}</div>
+      </div>
+      <div class="wact">
+        <button class="btn ghost tiny" data-look="${id}">看詳解</button>
+        ${done?'':`<button class="btn ghost tiny" data-drop="${id}">移除</button>`}
+      </div>
+      <div class="wsol" data-sol="${id}" hidden></div>
+    </div>`;
+  };
+
+  app.innerHTML = `
+    <h1>錯題紀錄</h1>
+    <p class="lede">答錯的題目會自動留在這裡，<b>只要再答對一次就會移到「已訂正」</b>。
+      紀錄存在你自己的瀏覽器裡，換裝置或清除瀏覽資料就會消失。</p>
+    <div class="split">
+      <div class="big"><span class="n">${wrong.length}</span><span class="t">待訂正</span></div>
+      <div class="big"><span class="n">${fixed.length}</span><span class="t">已訂正</span></div>
+    </div>
+    <div class="actions">
+      <button class="btn" id="go" ${wrong.length?'':'disabled'}>開始練習這 ${wrong.length} 題</button>
+      <button class="btn ghost" id="back">回首頁</button>
+      ${wrong.length||fixed.length?`<button class="btn ghost" id="clr">清空本範圍紀錄</button>`:''}
+    </div>
+    <h2 class="sub">待訂正　${wrong.length} 題</h2>
+    ${wrong.length?`<div class="wlist">${wrong.map(id=>row(id,false)).join('')}</div>`
+                  :`<div class="note">目前沒有待訂正的題目。先做一次模擬測驗或單章練習。</div>`}
+    ${fixed.length?`<h2 class="sub">已訂正　${fixed.length} 題</h2>
+      <div class="wlist">${fixed.map(id=>row(id,true)).join('')}</div>`:''}`;
+
+  app.querySelectorAll('[data-look]').forEach(b=>b.onclick=()=>{
+    const id=b.dataset.look, box=app.querySelector(`[data-sol="${CSS.escape(id)}"]`);
+    if(!box) return;
+    if(!box.innerHTML){
+      const q=qById(id);
+      if(q.opts){
+        box.innerHTML = `<div class="sol good"><span class="lab">正解 ${'ABCD'[q.ans]}　${q.opts[q.ans]}</span>${q.exp}</div>`;
+      } else {
+        box.innerHTML = `<div class="sol"><span class="lab">${q.stem.replace(/<[^>]+>/g,'').slice(0,40)}</span>`
+          + q.parts.map(pp=>`<div><b>${pp.label}</b> ${pp.type==='num'
+              ? `標準答案 ${pp.ans}${pp.unit||''}　${pp.sol}` : pp.ref}</div>`).join('') + `</div>`;
+      }
+    }
+    box.hidden = !box.hidden;
+    b.textContent = box.hidden ? '看詳解' : '收起';
+  });
+  app.querySelectorAll('[data-drop]').forEach(b=>b.onclick=()=>{
+    delete store.wrong[b.dataset.drop]; save(); wrongList();
+  });
+  const go=$('#go'); if(go) go.onclick=()=>start('wrong');
+  const clr=$('#clr'); if(clr) clr.onclick=()=>{
+    if(!confirm('確定清空這個範圍的錯題與訂正紀錄嗎？此動作無法復原。')) return;
+    [...wrong, ...fixed].forEach(id=>{ delete store.wrong[id]; delete store.fixed[id]; });
+    save(); wrongList();
+  };
+  $('#back').onclick=home;
+}
+
 /* ── 首頁 ── */
 function home(){
   S=null; setRail(0); $('#hstat').textContent='';
@@ -389,9 +487,9 @@ function home(){
       <button class="mode" data-m="drill"><b>主題練習</b>
         <span>挑一個細部主題，例如連續校正因子、反查求門檻、有限母體校正。針對弱點用這個。</span>
         <em>${new Set([...POOL_MC(),...POOL_CALC()].map(q=>q.topic)).size} 個主題</em></button>
-      <button class="mode" data-m="wrong" ${n?'':'disabled'}><b>錯題複習</b>
-        <span>${n?'只出這個範圍裡之前答錯的題目。答對兩次才會從錯題本移除。':'這個範圍還沒有錯題紀錄。先做一次模擬測驗或單章練習。'}</span>
-        <em>目前 ${n} 題</em></button>
+      <button class="mode" data-m="log"><b>錯題紀錄</b>
+        <span>${n?'看看是哪些題答錯、錯過幾次，可以直接複習詳解，也可以只練這些題。答對一次就移到「已訂正」。':'這個範圍還沒有錯題紀錄。先做一次模擬測驗或單章練習，答錯的題目會自動收進來。'}</span>
+        <em>待訂正 ${n} 題 · 已訂正 ${Object.keys(store.fixed).filter(inScope).length} 題</em></button>
     </div>
     ${last?`<div class="hist">上次成績　<span class="num">${last.score}</span> / 100　·　${last.label}　·　共練習 <span class="num">${h.length}</span> 次</div>`:''}
     ${copy.tip?`<div class="note"><span class="lab">考前提醒</span>${copy.tip}這些在題庫裡都刻意安排了題目。</div>`:''}`;
@@ -399,6 +497,7 @@ function home(){
     const m=b.dataset.m;
     if(m==='chap') chapterPick();
     else if(m==='drill') topicPick();
+    else if(m==='log') wrongList();
     else start(m);
   });
   const sw=$('#swap'); if(sw) sw.onclick=scopePick;
@@ -691,19 +790,27 @@ function submit(){
   S.submitted=true;
   // 更新錯題本
   S.mc.forEach(q=>{
-    if(S.answers[q.id]===q.ansAt){ bumpRight(q.id); } else { store.wrong[q.id]=true; }
+    if(S.answers[q.id]===q.ansAt){ bumpRight(q.id); } else { markWrong(q.id); }
   });
   S.calc.forEach(q=>{
     let s=0; q.parts.forEach((p,pi)=>s+=partScore(q,pi));
-    if(s/q.parts.length>=0.8) bumpRight(q.id); else store.wrong[q.id]=true;
+    if(s/q.parts.length>=0.8) bumpRight(q.id); else markWrong(q.id);
   });
   save();
   render();
   showScore(false);
 }
+function markWrong(id){
+  const w = store.wrong[id] || {n:0, at:0};
+  store.wrong[id] = {n: w.n+1, at: Date.now()};
+  delete store.fixed[id];              // 又錯了就不算已訂正
+}
 function bumpRight(id){
   store.seen[id]=(store.seen[id]||0)+1;
-  if(store.seen[id]>=2) delete store.wrong[id];
+  if(store.wrong[id]){                 // 答對一次就從錯題本移除，並記為已訂正
+    store.fixed[id] = {n: store.wrong[id].n, at: Date.now()};
+    delete store.wrong[id];
+  }
 }
 
 function showScore(update){
